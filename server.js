@@ -43,7 +43,7 @@ function onMsg(c,m){
   const x=Math.round(p.x),y=Math.round(p.y);
   if(G.trees.some(t=>t.x==x&&t.y==y))return;p.lp=now;
   let gold=0;if(G.gold&&Math.hypot(G.gold.x-x,G.gold.y-y)<2){gold=1;G.gold=null}
-  G.trees.push({x,y,team:p.team,k:TK[p.k],g:0,gold,done:0});ev({t:'plant',x,y,team:p.team,gold});
+  G.trees.push({x,y,team:p.team,k:TK[p.k],g:0,gold,done:0});ev({t:'plant',x,y,team:p.team,gold,name:p.name,k:p.k});
  }
  else if(m.t=='help'&&p.team<4&&G.phase=='play'&&now-p.lh>15000){p.lh=now;
   G.helps.push({x:Math.round(p.x),y:Math.round(p.y),team:p.team,exp:now+30000});ev({t:'help',team:p.team,name:p.name})}
