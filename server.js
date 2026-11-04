@@ -1,7 +1,7 @@
 const http=require('http'),fs=require('fs'),crypto=require('crypto');
 const PORT=process.env.PORT||3000,W=32,H=18,PIN='dmh';
-const ROUND=+process.env.ROUND||300,BREAK=+process.env.BREAK||12,MAXT=12;
-const TS=+process.env.TS||1,TK=['pine','zel','cherry'],TREE={pine:{t:20*TS,p:1},zel:{t:35*TS,p:2},cherry:{t:50*TS,p:4}};
+const ROUND=+process.env.ROUND||180,BREAK=+process.env.BREAK||12,MAXT=12;
+const TS=+process.env.TS||1,TK=['pine','zel','cherry','sap'],TREE={pine:{t:20*TS,p:1},zel:{t:35*TS,p:2},cherry:{t:50*TS,p:4},sap:{t:10*TS,p:1}};
 const html=fs.readFileSync(__dirname+'/index.html');
 const srv=http.createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});r.end(html)});
 const clients=new Set(),rnd=n=>Math.floor(Math.random()*n);
@@ -38,10 +38,10 @@ function onMsg(c,m){
  }
  const p=c.p;if(!p)return;const now=Date.now();
  if(m.t=='mv'){const l=Math.hypot(m.dx,m.dy)||1,f=Math.min(1,l);p.dx=m.dx/l*f||0;p.dy=m.dy/l*f||0}
- else if(m.t=='kind'){p.k=(m.k|0)%3}
+ else if(m.t=='kind'){p.k=(m.k|0)%4}
  else if(m.t=='plant'&&p.team<4&&G.phase=='play'&&now-p.lp>800){
   const x=Math.round(p.x),y=Math.round(p.y);
-  if(G.trees.some(t=>t.x==x&&t.y==y))return;p.lp=now;
+  if(G.trees.some(t=>t.x==x&&t.y==y))return;if(p.k==3){if(!(p.inv>0))return;p.inv--}p.lp=now;
   let gold=0;if(G.gold&&Math.hypot(G.gold.x-x,G.gold.y-y)<2){gold=1;G.gold=null}
   G.trees.push({x,y,team:p.team,k:TK[p.k],g:0,gold,done:0});ev({t:'plant',x,y,team:p.team,gold,name:p.name,k:p.k});
  }
@@ -50,13 +50,17 @@ function onMsg(c,m){
  else if(p.team==4&&G.phase=='play'&&(m.t=='water'||m.t=='fert')){
   const w=m.t=='water',ck=w?'la':'lf';if(now-(p[ck]||0)<(w?1500:4000))return;p[ck]=now;
   const R=w?3:2,amt=w?6:15;let n=0;
-  for(const t of G.trees)if(!t.done&&Math.hypot(t.x-p.x,t.y-p.y)<=R){t.g+=amt*(t.gold?2:1);n++}
+  for(const t of G.trees)if(!t.done&&Math.hypot(t.x-p.x,t.y-p.y)<=R){t.g+=amt*(t.gold?2:1);t.prot=now+10000;n++}
   G.helps=G.helps.filter(h=>Math.hypot(h.x-p.x,h.y-p.y)>R);ev({t:m.t,x:p.x,y:p.y,n});
+ }
+ else if(m.t=='dig'&&p.team<4&&G.phase=='play'&&now-(p.ld||0)>10000){
+  let best=null,bd=1.6;for(const t of G.trees){if(t.done||t.team==p.team||(t.prot||0)>now)continue;const d=Math.hypot(t.x-p.x,t.y-p.y);if(d<bd){bd=d;best=t}}
+  if(!best)return;p.ld=now;G.trees.splice(G.trees.indexOf(best),1);p.inv=(p.inv||0)+1;ev({t:'dig',x:best.x,y:best.y,team:p.team,victim:best.team,name:p.name});
  }
  else if(p.team==4&&m.t=='start'&&(G.phase=='lobby'||G.phase=='over')){if(G.phase=='over'){G.wins=[0,0,0,0];G.total=[0,0,0,0];G.round=0;G.champs=[]}startRound()}
  else if(p.team==4&&m.t=='reset'){reset();ev({t:'reset'})}
 }
-function startRound(){G.round++;G.trees=[];G.helps=[];G.gold=null;G.rain=0;G.score=[0,0,0,0];G.time=ROUND;G.phase='play';G.nextDis=Date.now()+Math.min(30000,ROUND*100);ev({t:'start',round:G.round})}
+function startRound(){G.round++;for(const p of Object.values(G.players))p.inv=0;G.trees=[];G.helps=[];G.gold=null;G.rain=0;G.score=[0,0,0,0];G.time=ROUND;G.phase='play';G.nextDis=Date.now()+Math.min(30000,ROUND*100);ev({t:'start',round:G.round})}
 const tops=(a,ids)=>{const m=Math.max(...ids.map(i=>a[i]));return ids.filter(i=>a[i]==m)};
 function endRound(){G.score.forEach((v,i)=>G.total[i]+=v);
  const ld=tops(G.score,[0,1,2,3]),w=G.score[ld[0]]>0?ld:[];w.forEach(i=>G.wins[i]++);G.last=w;ev({t:'end',w});
@@ -79,8 +83,8 @@ setInterval(()=>{const dt=.2,now=Date.now();
  else for(const p of Object.values(G.players))if(p.c){p.x=Math.max(0,Math.min(W-1,p.x+p.dx*5*dt));p.y=Math.max(0,Math.min(H-1,p.y+p.dy*5*dt))}
  const cnt=[0,0,0,0,0];for(const p of live())cnt[p.team]++;
  const base={t:'s',phase:G.phase,round:G.round,time:Math.max(0,Math.ceil(G.time)),wins:G.wins,score:G.score,total:G.total,champs:G.champs,last:G.last,cnt,
-  trees:G.trees.map(t=>[t.x,t.y,t.team,TK.indexOf(t.k),+(t.g/TREE[t.k].t).toFixed(2),t.gold,t.done]),
-  pl:live().map(p=>[p.name,p.team,+p.x.toFixed(2),+p.y.toFixed(2)]),gold:G.gold,helps:G.helps.map(h=>[h.x,h.y,h.team]),rain:G.rain>now?1:0,ev:G.ev};
+  trees:G.trees.map(t=>[t.x,t.y,t.team,TK.indexOf(t.k),+(t.g/TREE[t.k].t).toFixed(2),t.gold,t.done,(t.prot||0)>now?1:0]),
+  pl:live().map(p=>[p.name,p.team,+p.x.toFixed(2),+p.y.toFixed(2),p.inv||0]),gold:G.gold,helps:G.helps.map(h=>[h.x,h.y,h.team]),rain:G.rain>now?1:0,ev:G.ev};
  G.ev=[];for(const c of clients)send(c,base);
 },200);
 srv.listen(PORT,()=>console.log('Keep Korea Green on :'+PORT));
