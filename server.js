@@ -1,12 +1,12 @@
 const http=require('http'),fs=require('fs'),crypto=require('crypto');
-const PORT=process.env.PORT||3000,W=32,H=18,PIN='dmh';
+const PORT=process.env.PORT||3000,W=32,H=18,PIN=process.env.PIN||crypto.randomBytes(4).toString('hex');
 const ROUND=+process.env.ROUND||180,BREAK=+process.env.BREAK||12,MAXT=12;
 const TS=+process.env.TS||1,TK=['pine','zel','cherry','sap'],TREE={pine:{t:20*TS,p:1},zel:{t:35*TS,p:2},cherry:{t:50*TS,p:4},sap:{t:10*TS,p:1}};
 const html=fs.readFileSync(__dirname+'/index.html');
 const srv=http.createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});r.end(html)});
 const clients=new Set(),rnd=n=>Math.floor(Math.random()*n);
 let G;
-function reset(){G={phase:'lobby',round:0,time:0,wins:[0,0,0,0],score:[0,0,0,0],trees:[],helps:[],gold:null,rain:0,nextDis:0,ev:[],players:G?G.players:{},champs:[],total:[0,0,0,0],last:-1}}
+function reset(){G={phase:'lobby',round:0,time:0,wins:[0,0,0,0],score:[0,0,0,0],trees:[],helps:[],gold:null,rain:0,nextDis:0,ev:[],players:G?G.players:Object.create(null),champs:[],total:[0,0,0,0],last:-1}}
 reset();
 const ev=o=>G.ev.push(o);
 srv.on('upgrade',(req,s)=>{
@@ -27,7 +27,7 @@ const live=()=>Object.values(G.players).filter(p=>p.c);
 function onMsg(c,m){
  if(m.t=='join'){
   const name=String(m.name||'').trim().slice(0,12),team=+m.team;
-  if(!name||!(team>=0&&team<=4))return send(c,{t:'err',m:'이름/팀 오류'});
+  if(!name||!SP[team])return send(c,{t:'err',m:'이름/팀 오류'});
   let p=G.players[name];
   if(p&&p.c&&p.c!==c){if(Date.now()-p.c.last<8000)return send(c,{t:'err',m:'이미 사용 중인 이름'});drop(p.c)}
   if(team==4){if(m.pin!==PIN)return send(c,{t:'err',m:'비밀번호 오류'});
@@ -38,7 +38,7 @@ function onMsg(c,m){
  }
  const p=c.p;if(!p)return;const now=Date.now();
  if(m.t=='mv'){const l=Math.hypot(m.dx,m.dy)||1,f=Math.min(1,l);p.dx=m.dx/l*f||0;p.dy=m.dy/l*f||0}
- else if(m.t=='kind'){p.k=(m.k|0)%4}
+ else if(m.t=='kind'){if(TK[+m.k])p.k=+m.k}
  else if(m.t=='plant'&&p.team<4&&G.phase=='play'&&now-p.lp>800){
   const x=Math.round(p.x),y=Math.round(p.y);
   if(G.trees.some(t=>t.x==x&&t.y==y))return;if(p.k==3){if(!(p.inv>0))return;p.inv--}p.lp=now;
@@ -87,4 +87,4 @@ setInterval(()=>{const dt=.2,now=Date.now();
   pl:live().map(p=>[p.name,p.team,+p.x.toFixed(2),+p.y.toFixed(2),p.inv||0]),gold:G.gold,helps:G.helps.map(h=>[h.x,h.y,h.team]),rain:G.rain>now?1:0,ev:G.ev};
  G.ev=[];for(const c of clients)send(c,base);
 },200);
-srv.listen(PORT,()=>console.log('Keep Korea Green on :'+PORT));
+srv.listen(PORT,()=>{console.log('Keep Korea Green on :'+PORT);if(!process.env.PIN)console.log('PIN not set. Host password for this run: '+PIN)});
